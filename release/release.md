@@ -28,7 +28,7 @@ git clone https://github.com/MINMINSTER/First.git WorkCalApp
 cd /d "%USERPROFILE%\Documents\WorkCalApp"
 ```
 
-アプリ本体は `First\test.html`、設定画面は `First\menu.html` です。
+アプリ本体は `src\test.html`、設定画面は `src\menu.html` です。
 
 ## 3. Chromeプロファイルを選んでショートカットを作る
 
@@ -82,7 +82,8 @@ git pull
 
 - `git` が認識されない：Git for Windowsをインストール後、新しいコマンドプロンプトを開きます。
 - Chromeが見つからない：Google Chromeをインストールするか、`release\setup.bat` 内のChromeパスを実際の場所に合わせます。
-- アプリが見つからない：リポジトリ直下に `First\test.html` があることを確認します。フォルダー名を変更した場合は、バッチ内の `APP_FOLDER` も合わせます。
+- アプリが見つからない：リポジトリ直下に `src\test.html` があることを確認します。フォルダー名を変更した場合は、バッチ内の `APP_FOLDER` も合わせます。
 - 指定したプロファイルが開かない：`chrome://version` の「プロフィール パス」の末尾と `CHROME_PROFILE` が一致するか確認します。
 - データが表示されない：別のChromeプロファイルで開いている可能性があります。ショートカットの `CHROME_PROFILE` を確認してください。
+
 

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem Set the application folder name here if it changes.
-set "APP_FOLDER=First"
+set "APP_FOLDER=src"
 rem Set this to the final folder name shown in chrome://version under Profile Path.
 set "CHROME_PROFILE=Default"
 set "APP_HTML=%~dp0..\%APP_FOLDER%\test.html"
@@ -28,3 +28,4 @@ echo Created the WorkCalApp shortcut on the desktop.
 echo Chrome profile: %CHROME_PROFILE%
 endlocal
 pause
+
