@@ -1,0 +1,502 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>時給計算アプリ（試作）</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --border: #e5e7eb;
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin: 0; }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .stat {
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat .label { font-size: 0.8rem; color: var(--muted); }
+    .stat .val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input, select, button {
+      font: inherit;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: var(--text);
+    }
+    input:disabled { background:#e5e7eb; color:#6b7280; border-color:#cbd5e1; cursor:not-allowed; opacity:1; }
+    .time-field.is-disabled { color:#9ca3af; }
+    .time-field.is-disabled input { background:#e5e7eb; color:#6b7280; border-color:#cbd5e1; cursor:not-allowed; }
+    button {
+      cursor: pointer;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid #d1d5db;
+    }
+    button.danger {
+      background: #dc2626;
+      padding: 5px 10px;
+      font-size: 0.82rem;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>時給計算アプリ（試作）</h1>
+      <p class="sub">ブラウザに自動保存されます。必要に応じてCSVでバックアップ・読み込みができます。</p>
+    </div>
+
+    <div class="card summary">
+      <div class="stat">
+        <div class="label">累計給与（実績）</div>
+        <div class="val" id="sumTotal">¥0</div>
+      </div>
+      <div class="stat">
+        <div class="label">出勤 / 有休</div>
+        <div class="val" id="sumDays">0日 / 0日</div>
+      </div>
+      <div class="stat">
+        <div class="label">実働時間（試作：1分単位）</div>
+        <div class="val" id="sumHours">0.00h</div>
+      </div>
+      <div class="stat">
+        <div class="label">交通費累計</div>
+        <div class="val" id="sumTransport">¥0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="sub">時給・有給額・交通費の初期値は<a href="menu.html">設定メニュー</a>で変更できます。勤務時間に応じた休憩時間を自動で控除します。</p>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 12px; font-size:1.05rem;">日次入力</h2>
+      <form id="entryForm">
+        <div class="grid">
+          <label>
+            日付
+            <input type="date" id="date" required />
+          </label>
+          <label>
+            区分
+            <select id="type">
+              <option value="work">通常勤務</option>
+              <option value="paid_leave">有休</option>
+            </select>
+          </label>
+          <label class="time-field">
+            開始時間
+            <input type="time" id="startTime" value="09:00" />
+          </label>
+          <label class="time-field">
+            終了時間
+            <input type="time" id="endTime" value="17:00" />
+          </label>
+        </div>
+        <p id="timeDisabledNotice" class="muted" hidden>有給を選択中のため、勤務時間の入力は不要です。</p>
+        
+        <div class="actions">
+          <button type="submit">追加 / 同日を上書き</button>
+          <button type="button" class="secondary" id="exportCsv">CSV書き出し</button>
+          <label class="secondary" style="display:inline-flex; flex-direction:row; align-items:center; gap:6px; cursor:pointer; padding:8px 10px;">
+            CSV読み込み
+            <input type="file" id="importCsv" accept=".csv,text/csv" style="display:none;" />
+          </label>
+          <button type="button" class="secondary" id="clearAll">全削除</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 12px; font-size:1.05rem;">登録データ（ブラウザー保存）</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>区分</th>
+              <th>勤務時間</th>
+              <th class="num">時給 / 有給</th>
+              <th class="num">交通費</th>
+              <th class="num">日次合計</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="recordsBody"></tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:8px;">同じ日付を登録すると上書きされます。各行の「詳細・計算式」から保存内容と計算式をいつでも確認できます。</p>
+    </div>
+  </div>
+
+
+  <dialog id="recordDetails" style="width:min(560px, calc(100% - 40px)); border:1px solid #e5e7eb; border-radius:12px; padding:20px; color:#1f2937;">
+    <h2 id="detailTitle" style="margin:0 0 14px; font-size:1.15rem;"></h2>
+    <div id="detailData" style="display:grid; grid-template-columns:auto 1fr; gap:8px 16px;"></div>
+    <h3 style="font-size:1rem; margin:18px 0 6px;">計算式</h3>
+    <p id="detailFormula" style="line-height:1.7; white-space:pre-wrap;"></p>
+    <form method="dialog" style="text-align:right;"><button type="submit">閉じる</button></form>
+  </dialog>
+  <script>
+    const STORAGE_KEY = "wage_calc_prototype_v1";
+    const SETTINGS_KEY = "wage_calc_settings_v1";
+
+    const $ = (id) => document.getElementById(id);
+    const yen = (n) => "¥" + Math.round(n || 0).toLocaleString("ja-JP");
+
+    function loadSettings() {
+      try {
+        return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {
+          defaultWage: 1200,
+          defaultTransport: 0,
+        };
+      } catch {
+        return { defaultWage: 1200, defaultTransport: 0 };
+      }
+    }
+
+
+    function loadRecords() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveRecords(rows) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    }
+
+    function parseMinutes(hhmm) {
+      if (!hhmm || !hhmm.includes(":")) return null;
+      const [h, m] = hhmm.split(":").map(Number);
+      return h * 60 + m;
+    }
+
+    function calcDailyTotal(rec) {
+      const transport = rec.type === "paid_leave" ? 0 : Number(rec.transportationFee || 0);
+      if (rec.type === "paid_leave") {
+        return Math.round(Number(rec.hourlyWage || 0) * 6);
+      }
+      const start = parseMinutes(rec.startTime);
+      let end = parseMinutes(rec.endTime);
+      if (start === null || end === null) return transport;
+      if (end < start) end += 24 * 60; // 日跨ぎ暫定対応
+      const workMinutes = Math.max(0, end - start - getBreakMinutes(end - start));
+      const wage = Number(rec.hourlyWage || 0);
+      // 試作：1分単位計算・日次端数は四捨五入（要確認ポイント）
+      return Math.round((workMinutes / 60) * wage + transport);
+    }
+
+    function syncFormWithSettings() {
+      const s = loadSettings();
+      if (!$("date").value) $("date").value = new Date().toISOString().slice(0, 10);
+      toggleTypeFields();
+    }
+
+    function getBreakMinutes(scheduledMinutes) {
+      if (scheduledMinutes > 8 * 60) return 60;
+      if (scheduledMinutes >= 6 * 60) return 45;
+      return 0;
+    }
+
+
+    function toggleTypeFields() {
+      const isLeave = $("type").value === "paid_leave";
+      $("startTime").disabled = isLeave;
+      $("endTime").disabled = isLeave;
+      document.querySelectorAll(".time-field").forEach((label) => label.classList.toggle("is-disabled", isLeave));
+      $("timeDisabledNotice").hidden = !isLeave;
+    }
+
+    function showRecordDetails(rec) {
+      const isLeave = rec.type === "paid_leave";
+      const wage = Number(rec.hourlyWage || 0);
+      const transport = rec.type === "paid_leave" ? 0 : Number(rec.transportationFee || 0);
+      const total = calcDailyTotal(rec);
+      const details = isLeave
+        ? [["日付", rec.date], ["区分", "有給"], ["勤務時間", "有給（実勤務なし）"], ["支給換算時間", "6時間"], ["適用時給", yen(wage)], ["有給支給額（時給×6時間）", yen(wage * 6)], ["交通費", yen(transport)], ["日次合計", yen(total)]]
+        : [["日付", rec.date], ["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["勤務時間", `${(getWorkedMinutes(rec) / 60).toFixed(2)}時間`], ["休憩控除", `${getStoredBreakMinutes(rec)}分`], ["適用時給", yen(wage)], ["交通費", yen(transport)], ["日次合計", yen(total)]];
+      $("detailTitle").textContent = `${rec.date} の登録内容`;
+      const data = $("detailData");
+      data.replaceChildren();
+      for (const [label, value] of details) {
+        const term = document.createElement("strong");
+        const description = document.createElement("span");
+        term.textContent = label;
+        description.textContent = value;
+        data.append(term, description);
+      }
+      if (isLeave) {
+        $("detailFormula").textContent = `${yen(wage)} × 6時間 = ${yen(total)}`;
+      } else {
+        const start = parseMinutes(rec.startTime);
+        let end = parseMinutes(rec.endTime);
+        if (end < start) end += 24 * 60;
+        const minutes = end - start;
+        const breakMinutes = getStoredBreakMinutes(rec);
+        $("detailFormula").textContent = `勤務時間: ${minutes}分\n休憩控除: ${breakMinutes}分\n(${minutes}分 − ${breakMinutes}分) ÷ 60 × ${yen(wage)} + 交通費 ${yen(transport)} = ${yen(total)}`;
+      }
+      $("recordDetails").showModal();
+    }
+
+    function getStoredBreakMinutes(rec) {
+      const start = parseMinutes(rec.startTime);
+      let end = parseMinutes(rec.endTime);
+      if (start === null || end === null) return 0;
+      if (end < start) end += 24 * 60;
+      return getBreakMinutes(end - start);
+    }
+    function getWorkedMinutes(rec) {
+      const start = parseMinutes(rec.startTime);
+      let end = parseMinutes(rec.endTime);
+      if (start === null || end === null) return 0;
+      if (end < start) end += 24 * 60;
+      return Math.max(0, end - start - getBreakMinutes(end - start));
+    }
+    function render() {
+      const rows = loadRecords().sort((a, b) => b.date.localeCompare(a.date));
+      const tbody = $("recordsBody");
+      tbody.innerHTML = "";
+
+      let totalWage = 0;
+      let totalTransport = 0;
+      let totalWorkMinutes = 0;
+      let workDays = 0;
+      let leaveDays = 0;
+
+      for (const r of rows) {
+        const daily = calcDailyTotal(r);
+        totalWage += daily;
+        if (r.type !== "paid_leave") totalTransport += Number(r.transportationFee || 0);
+
+        let timeText = "-";
+        let rateText = "-";
+
+        if (r.type === "paid_leave") {
+          leaveDays += 1;
+          timeText = "有給";
+          rateText = yen(Number(r.hourlyWage || 0) * 6);
+        } else {
+          workDays += 1;
+          const start = parseMinutes(r.startTime);
+          let end = parseMinutes(r.endTime);
+          if (start !== null && end !== null) {
+            if (end < start) end += 24 * 60;
+            const breakMinutes = getBreakMinutes(end - start);
+            const wm = Math.max(0, end - start - breakMinutes);
+            totalWorkMinutes += wm;
+            timeText = `${r.startTime}-${r.endTime} (休${breakMinutes}m)`;
+          }
+          rateText = `${yen(r.hourlyWage)}/h`;
+        }
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${r.date}</td>
+          <td>${r.type === "paid_leave" ? "有休" : "通常勤務"}</td>
+          <td>${timeText}</td>
+          <td class="num">${rateText}</td>
+          <td class="num">${yen(r.type === "paid_leave" ? 0 : r.transportationFee)}</td>
+          <td class="num"><strong>${yen(daily)}</strong></td>
+          <td><button type="button" class="secondary" data-detail-date="${r.date}">詳細・計算式</button> <button type="button" class="danger" data-date="${r.date}">削除</button></td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      $("sumTotal").textContent = yen(totalWage);
+      $("sumDays").textContent = `${workDays}日 / ${leaveDays}日`;
+      $("sumHours").textContent = (totalWorkMinutes / 60).toFixed(2) + "h";
+      $("sumTransport").textContent = yen(totalTransport);
+
+      tbody.querySelectorAll("button[data-detail-date]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const rec = loadRecords().find((x) => x.date === btn.dataset.detailDate);
+          if (rec) showRecordDetails(rec);
+        });
+      });
+      tbody.querySelectorAll("button[data-date]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const next = loadRecords().filter((x) => x.date !== btn.dataset.date);
+          saveRecords(next);
+          render();
+        });
+      });
+    }
+
+    function toCsv(rows) {
+      const headers = ["date","type","start_time","end_time","break_minutes","hourly_wage","paid_leave_amount","transportation_fee","daily_total"];
+      const lines = [headers.join(",")];
+      for (const r of rows) {
+        const vals = [
+          r.date,
+          r.type,
+          r.startTime || "",
+          r.endTime || "",
+          (r.type === "paid_leave" ? 0 : (r.breakMinutes ?? "")),
+          r.hourlyWage ?? "",
+          (r.type === "paid_leave" ? Number(r.hourlyWage || 0) * 6 : (r.paidLeaveAmount ?? "")),
+          (r.type === "paid_leave" ? 0 : (r.transportationFee ?? 0)),
+          calcDailyTotal(r),
+        ];
+        lines.push(vals.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","));
+      }
+      return "\uFEFF" + lines.join("\n");
+    }
+
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+      if (lines.length <= 1) return [];
+      const rows = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].match(/("([^"]|"")*"|[^,]*)/g)?.slice(0, -1) ?? [];
+        const unq = (s = "") => s.trim().replace(/^"|"$/g, "").replaceAll('""', '"');
+        const [date, type, startTime, endTime, breakMinutes, hourlyWage, paidLeaveAmount, transportationFee] = cols.map(unq);
+        if (!date) continue;
+        rows.push({
+          date,
+          type: type === "paid_leave" ? "paid_leave" : "work",
+          startTime,
+          endTime,
+          breakMinutes: breakMinutes === "" ? 0 : Number(breakMinutes),
+          hourlyWage: hourlyWage === "" ? 0 : Number(hourlyWage),
+          paidLeaveAmount: paidLeaveAmount === "" ? 0 : Number(paidLeaveAmount),
+          transportationFee: transportationFee === "" ? 0 : Number(transportationFee),
+        });
+      }
+      return rows;
+    }
+
+    $("type").addEventListener("change", toggleTypeFields);
+
+    $("entryForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const rec = {
+        date: $("date").value,
+        type: $("type").value,
+        startTime: $("startTime").value,
+        endTime: $("endTime").value,
+        breakMinutes: $("type").value === "paid_leave" ? 0 : (() => {
+          const start = parseMinutes($("startTime").value);
+          let end = parseMinutes($("endTime").value);
+          if (start === null || end === null) return 0;
+          if (end < start) end += 24 * 60;
+          return getBreakMinutes(end - start);
+        })(),
+        hourlyWage: Number(loadSettings().defaultWage ?? 1200),
+        paidLeaveAmount: Number(loadSettings().defaultWage ?? 1200) * 6,
+        transportationFee: $("type").value === "paid_leave" ? 0 : Number(loadSettings().defaultTransport ?? 0),
+      };
+      const rows = loadRecords().filter((x) => x.date !== rec.date);
+      rows.push(rec);
+      saveRecords(rows);
+      render();
+      showRecordDetails(rec);
+    });
+
+    $("exportCsv").addEventListener("click", () => {
+      const rows = loadRecords().sort((a, b) => a.date.localeCompare(b.date));
+      const blob = new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wage_records_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("importCsv").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const imported = parseCsv(await file.text());
+      const map = new Map(loadRecords().map((r) => [r.date, r]));
+      for (const r of imported) map.set(r.date, r);
+      saveRecords([...map.values()]);
+      render();
+      e.target.value = "";
+    });
+
+    $("clearAll").addEventListener("click", () => {
+      if (!confirm("保存されている履歴をすべて削除しますか？")) return;
+      saveRecords([]);
+      render();
+    });
+
+    syncFormWithSettings();
+    render();
+  </script>
+</body>
+</html>
