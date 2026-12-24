@@ -18,14 +18,16 @@ if not exist "%APP_HTML%" (
   pause
   exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$app = (Resolve-Path -LiteralPath $env:APP_HTML).Path; $uri = ([System.Uri]$app).AbsoluteUri; $desktop = [Environment]::GetFolderPath('Desktop'); $link = Join-Path $desktop 'WorkCalApp.lnk'; $shell = New-Object -ComObject WScript.Shell; $sc = $shell.CreateShortcut($link); $sc.TargetPath = $env:CHROME_EXE; $sc.Arguments = '--app=' + $uri + ' --profile-directory="' + $env:CHROME_PROFILE + '"'; $sc.WorkingDirectory = Split-Path -Parent $app; $sc.Description = 'WorkCalApp'; $sc.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$app = (Resolve-Path -LiteralPath $env:APP_HTML).Path; $uri = ([System.Uri]$app).AbsoluteUri; $desktop = [Environment]::GetFolderPath('Desktop'); $shortcutName = -join ([char[]](0x306F,0x305F,0x3089,0x304D,0x30DA,0x30F3,0x30AE,0x30F3)); $link = Join-Path $desktop ($shortcutName + '.lnk'); $shell = New-Object -ComObject WScript.Shell; $sc = $shell.CreateShortcut($link); $sc.TargetPath = $env:CHROME_EXE; $sc.Arguments = '--app=' + $uri + ' --profile-directory="' + $env:CHROME_PROFILE + '"'; $sc.WorkingDirectory = Split-Path -Parent $app; $sc.Description = 'Hataraki Penguin'; $sc.Save()"
 if errorlevel 1 (
   echo Failed to create shortcut.
   pause
   exit /b 1
 )
-echo Created the WorkCalApp shortcut on the desktop.
+echo Created the Hataraki Penguin shortcut on the desktop.
 echo Chrome profile: %CHROME_PROFILE%
 endlocal
 pause
+
+
 
