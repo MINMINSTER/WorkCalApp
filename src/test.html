@@ -109,6 +109,21 @@
     th { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .muted { color: var(--muted); font-size: 0.82rem; }
+    .month-picker { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+    .tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); margin-bottom:12px; }
+    .tab-button { background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; padding:9px 12px; }
+    .tab-button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); }
+    .calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid var(--border); border-left:1px solid var(--border); }
+    .calendar-weekday, .calendar-day { min-width:0; border-right:1px solid var(--border); border-bottom:1px solid var(--border); padding:7px; }
+    .calendar-weekday { text-align:center; color:var(--muted); font-size:.8rem; font-weight:600; }
+    .calendar-day { min-height:76px; background:#fff; }
+    .calendar-day.outside-month { background:#f9fafb; color:#9ca3af; }
+    .calendar-day.has-record { cursor:pointer; }
+    .calendar-day.has-record:hover { background:#eff6ff; }
+    .calendar-date { font-size:.85rem; font-weight:600; }
+    .calendar-summary { margin-top:5px; font-size:.76rem; line-height:1.35; overflow-wrap:anywhere; }
+    .calendar-summary strong { display:block; }
+    @media (max-width:600px) { body { padding:12px; } .calendar-day { min-height:62px; padding:4px; } .calendar-summary { font-size:.68rem; } }
   </style>
 </head>
 <body>
@@ -181,6 +196,17 @@
 
     <div class="card">
       <h2 style="margin:0 0 12px; font-size:1.05rem;">登録データ（ブラウザー保存）</h2>
+      <div class="month-picker">
+        <button type="button" class="secondary" id="previousMonth">前月</button>
+        <label for="selectedMonth">表示する月</label>
+        <input type="month" id="selectedMonth" />
+        <button type="button" class="secondary" id="nextMonth">翌月</button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="登録データの表示形式">
+        <button type="button" class="tab-button" id="listTab" role="tab" aria-selected="true" aria-controls="listPanel">一覧</button>
+        <button type="button" class="tab-button" id="calendarTab" role="tab" aria-selected="false" aria-controls="calendarPanel">カレンダー</button>
+      </div>
+      <div id="listPanel" role="tabpanel" aria-labelledby="listTab">
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -198,6 +224,11 @@
         </table>
       </div>
       <p class="muted" style="margin-top:8px;">同じ日付を登録すると上書きされます。各行の「詳細・計算式」から保存内容と計算式をいつでも確認できます。</p>
+      </div>
+      <div id="calendarPanel" role="tabpanel" aria-labelledby="calendarTab" hidden>
+        <div id="recordsCalendar" class="calendar" aria-label="月間登録カレンダー"></div>
+        <p class="muted" style="margin-top:8px;">登録日のマスを選ぶと、その日の内容と計算式を確認できます。</p>
+      </div>
     </div>
   </div>
 
@@ -327,8 +358,73 @@
       if (end < start) end += 24 * 60;
       return Math.max(0, end - start - getBreakMinutes(end - start));
     }
+    function getSelectedMonth() {
+      return $("selectedMonth").value || new Date().toISOString().slice(0, 7);
+    }
+
+    function changeMonth(offset) {
+      const [year, month] = getSelectedMonth().split("-").map(Number);
+      const next = new Date(year, month - 1 + offset, 1);
+      $("selectedMonth").value = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+      render();
+    }
+
+    function renderCalendar(rows, month) {
+      const calendar = $("recordsCalendar");
+      calendar.replaceChildren();
+      for (const name of ["日", "月", "火", "水", "木", "金", "土"]) {
+        const heading = document.createElement("div");
+        heading.className = "calendar-weekday";
+        heading.textContent = name;
+        calendar.appendChild(heading);
+      }
+      const [year, monthNumber] = month.split("-").map(Number);
+      const firstDay = new Date(year, monthNumber - 1, 1);
+      const start = new Date(year, monthNumber - 1, 1 - firstDay.getDay());
+      const byDate = new Map(rows.map((rec) => [rec.date, rec]));
+      for (let i = 0; i < 42; i++) {
+        const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+        const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+        const rec = byDate.get(dateKey);
+        const cell = document.createElement("div");
+        cell.className = `calendar-day${date.getMonth() !== monthNumber - 1 ? " outside-month" : ""}${rec ? " has-record" : ""}`;
+        const day = document.createElement("div");
+        day.className = "calendar-date";
+        day.textContent = date.getDate();
+        cell.appendChild(day);
+        if (rec) {
+          const info = document.createElement("div");
+          info.className = "calendar-summary";
+          const kind = document.createElement("strong");
+          kind.textContent = rec.type === "paid_leave" ? "有休" : `${rec.startTime || ""}–${rec.endTime || ""}`;
+          const total = document.createElement("span");
+          total.textContent = yen(calcDailyTotal(rec));
+          info.append(kind, total);
+          cell.appendChild(info);
+          cell.tabIndex = 0;
+          cell.setAttribute("role", "button");
+          cell.setAttribute("aria-label", `${dateKey}、${kind.textContent}、${yen(calcDailyTotal(rec))}。詳細を表示`);
+          const openDetails = () => showRecordDetails(rec);
+          cell.addEventListener("click", openDetails);
+          cell.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDetails(); }
+          });
+        }
+        calendar.appendChild(cell);
+      }
+    }
+
+    function setDataView(view) {
+      const isCalendar = view === "calendar";
+      $("listPanel").hidden = isCalendar;
+      $("calendarPanel").hidden = !isCalendar;
+      $("listTab").setAttribute("aria-selected", String(!isCalendar));
+      $("calendarTab").setAttribute("aria-selected", String(isCalendar));
+    }
+
     function render() {
-      const rows = loadRecords().sort((a, b) => b.date.localeCompare(a.date));
+      const month = getSelectedMonth();
+      const rows = loadRecords().filter((rec) => rec.date?.startsWith(`${month}-`)).sort((a, b) => b.date.localeCompare(a.date));
       const tbody = $("recordsBody");
       tbody.innerHTML = "";
 
@@ -381,6 +477,7 @@
       $("sumDays").textContent = `${workDays}日 / ${leaveDays}日`;
       $("sumHours").textContent = (totalWorkMinutes / 60).toFixed(2) + "h";
       $("sumTransport").textContent = yen(totalTransport);
+      renderCalendar(rows, month);
 
       tbody.querySelectorAll("button[data-detail-date]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -440,6 +537,12 @@
       return rows;
     }
 
+    $("selectedMonth").value = new Date().toISOString().slice(0, 7);
+    $("selectedMonth").addEventListener("change", render);
+    $("previousMonth").addEventListener("click", () => changeMonth(-1));
+    $("nextMonth").addEventListener("click", () => changeMonth(1));
+    $("listTab").addEventListener("click", () => setDataView("list"));
+    $("calendarTab").addEventListener("click", () => setDataView("calendar"));
     $("type").addEventListener("change", toggleTypeFields);
 
     $("entryForm").addEventListener("submit", (e) => {
@@ -463,6 +566,7 @@
       const rows = loadRecords().filter((x) => x.date !== rec.date);
       rows.push(rec);
       saveRecords(rows);
+      $("selectedMonth").value = rec.date.slice(0, 7);
       render();
       showRecordDetails(rec);
     });
