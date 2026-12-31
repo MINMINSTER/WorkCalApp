@@ -194,6 +194,10 @@
               <option value="paid_leave">有休</option>
             </select>
           </label>
+          <label class="time-field" id="workPatternField" hidden>
+            勤務パターン
+            <select id="workPattern"><option value="">パターンを選択（時刻は手入力）</option></select>
+          </label>
           <label class="time-field">
             開始時間
             <input type="time" id="startTime" value="09:00" />
@@ -278,6 +282,7 @@
   <script>
     const STORAGE_KEY = "wage_calc_prototype_v1";
     const SETTINGS_KEY = "wage_calc_settings_v1";
+    const PATTERNS_KEY = "wage_calc_work_patterns_v1";
     const PAGES = [
       { id: "entry", label: "登録", href: "test.html" },
       { id: "settings", label: "設定", href: "menu.html" },
@@ -296,6 +301,7 @@
     }
     renderSideNav("entry");
     const yen = (n) => "¥" + Math.round(n || 0).toLocaleString("ja-JP");
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, character => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[character]);
 
     function loadSettings() {
       try {
@@ -306,6 +312,18 @@
       } catch {
         return { defaultWage: 1200, defaultTransport: 0 };
       }
+    }
+
+    function loadPatterns() {
+      try { const rows = JSON.parse(localStorage.getItem(PATTERNS_KEY)); return Array.isArray(rows) ? rows : []; }
+      catch { return []; }
+    }
+    function refreshWorkPatterns() {
+      const select = $("workPattern");
+      const selected = select.value;
+      select.replaceChildren(new Option("パターンを選択（時刻は手入力）", ""));
+      for (const pattern of loadPatterns()) select.add(new Option(`${pattern.category}／${pattern.name}（${pattern.startTime}〜${pattern.endTime}）`, pattern.id));
+      if ([...select.options].some(option => option.value === selected)) select.value = selected;
     }
 
 
@@ -358,6 +376,7 @@
 
     function toggleTypeFields() {
       const isLeave = $("type").value === "paid_leave";
+      $("workPatternField").hidden = isLeave;
       $("startTime").disabled = isLeave;
       $("endTime").disabled = isLeave;
       $("breakTaken").disabled = isLeave;
@@ -424,8 +443,8 @@
         const regularPay = regularMinutes / 60 * wage;
         const overtimePay = overtimeMinutes / 60 * wage * 1.25;
         const hourlyLeavePay = leaveMinutes / 60 * wage;
-        addSection("通常勤務", [["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(workedMinutes / 60).toFixed(2)}時間`], ["休憩控除", `${breakMinutes}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`]], [`勤務時間: ${minutes}分 − 休憩 ${breakMinutes}分 = 実働 ${workedMinutes}分`]);
-        addSection("残業", [["残業判定対象時間", `${(getOvertimeCountedMinutes(rec) / 60).toFixed(2)}時間`], ["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: max(0, 実働 ${workedMinutes}分 − 通常勤務上限 465分) = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
+        addSection("通常勤務", [["区分", rec.patternCategory || "通常勤務"], ...(rec.patternName ? [["パターン名", rec.patternName]] : []), ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(workedMinutes / 60).toFixed(2)}時間`], ["休憩控除", `${breakMinutes}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`]], [`勤務時間: ${minutes}分 − 休憩 ${breakMinutes}分 = 実働 ${workedMinutes}分`]);
+        addSection("残業", [["残業判定対象時間", `${(getOvertimeCountedMinutes(rec) / 60).toFixed(2)}時間`], ["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: max(0, 実働 ${workedMinutes}分 + 時間単位有給 ${leaveMinutes}分 − 通常勤務上限 465分) = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
         addSection("時給・支給額", [["適用時給", yen(wage)], ["通常賃金", yen(regularPay)], ["時間単位有給賃金", yen(hourlyLeavePay)], ["交通費", yen(transport)], ["日次合計", yen(total)]], [`通常賃金: ${regularMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(regularPay)}`, `時間単位有給賃金: ${leaveMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(hourlyLeavePay)}`, `合計: ${yen(regularPay)} + ${yen(overtimePay)} + ${yen(hourlyLeavePay)} + ${yen(transport)} = ${yen(total)}`], true);
       }
       $("recordDetails").showModal();
@@ -450,13 +469,13 @@
       return Math.max(0, end - start - getStoredBreakMinutes(rec));
     }
     function getOvertimeCountedMinutes(rec) {
-      return getWorkedMinutes(rec);
+      return getWorkedMinutes(rec) + getHourlyLeaveMinutes(rec);
     }
     function getOvertimeMinutes(rec) {
       return Math.max(0, getOvertimeCountedMinutes(rec) - 465);
     }
     function getRegularPayMinutes(rec) {
-      return Math.min(getWorkedMinutes(rec), 465);
+      return Math.min(getWorkedMinutes(rec), Math.max(0, 465 - getHourlyLeaveMinutes(rec)));
     }
     function getSelectedMonth() {
       return $("selectedMonth").value || new Date().toISOString().slice(0, 7);
@@ -565,7 +584,7 @@
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td>${r.date}</td>
-          <td>${r.type === "paid_leave" ? "有休" : "通常勤務"}</td>
+          <td>${r.type === "paid_leave" ? "有休" : escapeHtml(r.patternCategory ? `${r.patternCategory}${r.patternName ? `／${r.patternName}` : ""}` : "通常勤務")}</td>
           <td>${timeText}</td>
           <td class="num">${rateText}</td>
           <td class="num">${yen(r.type === "paid_leave" ? 0 : r.transportationFee)}</td>
@@ -598,7 +617,7 @@
     }
 
     function toCsv(rows) {
-      const headers = ["date","type","start_time","end_time","break_taken","hourly_leave_hours","break_minutes","hourly_wage","paid_leave_amount","transportation_fee","daily_total"];
+      const headers = ["date","type","start_time","end_time","break_taken","hourly_leave_hours","break_minutes","hourly_wage","paid_leave_amount","transportation_fee","daily_total","pattern_category","pattern_name"];
       const lines = [headers.join(",")];
       for (const r of rows) {
         const vals = [
@@ -613,6 +632,8 @@
           (r.type === "paid_leave" ? Number(r.hourlyWage || 0) * 6 : (r.paidLeaveAmount ?? "")),
           (r.type === "paid_leave" ? 0 : (r.transportationFee ?? 0)),
           calcDailyTotal(r),
+          r.patternCategory || "",
+          r.patternName || "",
         ];
         lines.push(vals.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","));
       }
@@ -644,6 +665,8 @@
           hourlyWage: hourlyWage === "" ? 0 : Number(hourlyWage),
           paidLeaveAmount: paidLeaveAmount === "" ? 0 : Number(paidLeaveAmount),
           transportationFee: transportationFee === "" ? 0 : Number(transportationFee),
+          patternCategory: get("pattern_category", -1) || "",
+          patternName: get("pattern_name", -1) || "",
         });
       }
       return rows;
@@ -656,6 +679,12 @@
     $("listTab").addEventListener("click", () => setDataView("list"));
     $("calendarTab").addEventListener("click", () => setDataView("calendar"));
     $("type").addEventListener("change", toggleTypeFields);
+    $("workPattern").addEventListener("change", () => {
+      const pattern = loadPatterns().find(item => item.id === $("workPattern").value);
+      if (!pattern) return;
+      $("startTime").value = pattern.startTime;
+      $("endTime").value = pattern.endTime;
+    });
     $("hourlyLeaveApplied").addEventListener("change", toggleHourlyLeaveFields);
 
     $("entryForm").addEventListener("submit", (e) => {
@@ -665,6 +694,8 @@
         type: $("type").value,
         startTime: $("startTime").value,
         endTime: $("endTime").value,
+        patternCategory: $("type").value === "paid_leave" ? "" : (loadPatterns().find(item => item.id === $("workPattern").value)?.category || ""),
+        patternName: $("type").value === "paid_leave" ? "" : (loadPatterns().find(item => item.id === $("workPattern").value)?.name || ""),
         breakTaken: $("type").value === "paid_leave" ? false : $("breakTaken").checked,
         hourlyLeaveHours: $("type").value === "paid_leave" || !$("hourlyLeaveApplied").checked ? 0 : Number($("hourlyLeaveHours").value || 0),
         breakMinutes: $("type").value === "paid_leave" ? 0 : (() => {
@@ -714,6 +745,7 @@
       render();
     });
 
+    refreshWorkPatterns();
     syncFormWithSettings();
     render();
   </script>
