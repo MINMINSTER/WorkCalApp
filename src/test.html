@@ -77,6 +77,7 @@
       background: #fff;
       color: var(--text);
     }
+    textarea { width:100%; min-height:88px; resize:vertical; font:inherit; padding:8px 10px; border-radius:8px; border:1px solid #d1d5db; background:#fff; color:var(--text); }
     input:disabled { background:#e5e7eb; color:#6b7280; border-color:#cbd5e1; cursor:not-allowed; opacity:1; }
     .time-field.is-disabled { color:#9ca3af; }
     .time-field.is-disabled input { background:#e5e7eb; color:#6b7280; border-color:#cbd5e1; cursor:not-allowed; }
@@ -133,6 +134,8 @@
     .calendar-date { font-size:.85rem; font-weight:600; }
     .calendar-summary { margin-top:5px; font-size:.76rem; line-height:1.35; overflow-wrap:anywhere; }
     .calendar-summary strong { display:block; }
+    .calendar-summary > span { display:block; }
+    .calendar-note { white-space:pre-wrap; }
     .detail-sections { display:grid; gap:12px; }
     .detail-section { border:1px solid var(--border); border-radius:10px; padding:12px; background:#fff; }
     .detail-section h3 { margin:0 0 8px; font-size:.95rem; }
@@ -220,6 +223,7 @@
             </select>
           </label>
         </div>
+        <label style="margin-top:12px;">メモ<textarea id="memo" maxlength="2000" placeholder="勤務内容などを記録できます"></textarea></label>
         <p id="timeDisabledNotice" class="muted" hidden>有給を選択中のため、勤務時間の入力は不要です。</p>
         
         <div class="actions">
@@ -277,12 +281,15 @@
   <dialog id="recordDetails" style="width:min(560px, calc(100% - 40px)); border:1px solid #e5e7eb; border-radius:12px; padding:20px; color:#1f2937;">
     <h2 id="detailTitle" style="margin:0 0 14px; font-size:1.15rem;"></h2>
     <div id="detailData" class="detail-sections"></div>
-    <form method="dialog" style="text-align:right;"><button type="submit">閉じる</button></form>
+    <label style="display:flex; flex-direction:column; gap:4px; margin-top:14px; font-size:.85rem; color:var(--muted);">メモ<textarea id="detailMemo" maxlength="2000" placeholder="この日のメモ"></textarea></label>
+    <div class="actions" style="justify-content:flex-end;"><button type="button" id="saveMemo">メモを保存</button><form method="dialog"><button type="submit" class="secondary">閉じる</button></form></div>
+    <p id="memoSaved" class="muted" aria-live="polite" style="min-height:1.2em; margin:8px 0 0;"></p>
   </dialog>
   <script>
     const STORAGE_KEY = "wage_calc_prototype_v1";
     const SETTINGS_KEY = "wage_calc_settings_v1";
     const PATTERNS_KEY = "wage_calc_work_patterns_v1";
+    let activeDetailDate = "";
     const PAGES = [
       { id: "entry", label: "登録", href: "test.html" },
       { id: "settings", label: "設定", href: "menu.html" },
@@ -364,6 +371,8 @@
     function syncFormWithSettings() {
       const s = loadSettings();
       if (!$("date").value) $("date").value = new Date().toISOString().slice(0, 10);
+      const existing = loadRecords().find((item) => item.date === $("date").value);
+      $("memo").value = existing?.memo || "";
       toggleTypeFields();
     }
 
@@ -394,6 +403,7 @@
     }
 
     function showRecordDetails(rec) {
+      activeDetailDate = rec.date;
       const isLeave = rec.type === "paid_leave";
       const wage = Number(rec.hourlyWage || 0);
       const transport = rec.type === "paid_leave" ? 0 : Number(rec.transportationFee || 0);
@@ -447,7 +457,20 @@
         addSection("残業", [["残業判定対象時間", `${(getOvertimeCountedMinutes(rec) / 60).toFixed(2)}時間`], ["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: max(0, 実働 ${workedMinutes}分 + 時間単位有給 ${leaveMinutes}分 − 通常勤務上限 465分) = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
         addSection("時給・支給額", [["適用時給", yen(wage)], ["通常賃金", yen(regularPay)], ["時間単位有給賃金", yen(hourlyLeavePay)], ["交通費", yen(transport)], ["日次合計", yen(total)]], [`通常賃金: ${regularMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(regularPay)}`, `時間単位有給賃金: ${leaveMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(hourlyLeavePay)}`, `合計: ${yen(regularPay)} + ${yen(overtimePay)} + ${yen(hourlyLeavePay)} + ${yen(transport)} = ${yen(total)}`], true);
       }
+      $("detailMemo").value = rec.memo || "";
+      $("memoSaved").textContent = "";
       $("recordDetails").showModal();
+    }
+
+    function saveMemoForDate(date, memo) {
+      const rows = loadRecords();
+      const index = rows.findIndex((rec) => rec.date === date);
+      if (index < 0) return false;
+      rows[index] = { ...rows[index], memo };
+      saveRecords(rows);
+      if ($("date").value === date) $("memo").value = memo;
+      render();
+      return true;
     }
 
     function getStoredBreakMinutes(rec) {
@@ -519,10 +542,16 @@
           const total = document.createElement("span");
           total.textContent = yen(calcDailyTotal(rec));
           info.append(kind, total);
+          if (rec.memo) {
+            const note = document.createElement("span");
+            note.className = "calendar-note";
+            note.textContent = `メモ: ${rec.memo}`;
+            info.appendChild(note);
+          }
           cell.appendChild(info);
           cell.tabIndex = 0;
           cell.setAttribute("role", "button");
-          cell.setAttribute("aria-label", `${dateKey}、${kind.textContent}、${yen(calcDailyTotal(rec))}。詳細を表示`);
+          cell.setAttribute("aria-label", `${dateKey}、${kind.textContent}、${yen(calcDailyTotal(rec))}${rec.memo ? `、メモ: ${rec.memo}` : ""}。詳細とメモを編集`);
           const openDetails = () => showRecordDetails(rec);
           cell.addEventListener("click", openDetails);
           cell.addEventListener("keydown", (event) => {
@@ -617,7 +646,7 @@
     }
 
     function toCsv(rows) {
-      const headers = ["date","type","start_time","end_time","break_taken","hourly_leave_hours","break_minutes","hourly_wage","paid_leave_amount","transportation_fee","daily_total","pattern_category","pattern_name"];
+      const headers = ["date","type","start_time","end_time","break_taken","hourly_leave_hours","break_minutes","hourly_wage","paid_leave_amount","transportation_fee","daily_total","pattern_category","pattern_name","memo"];
       const lines = [headers.join(",")];
       for (const r of rows) {
         const vals = [
@@ -634,6 +663,7 @@
           calcDailyTotal(r),
           r.patternCategory || "",
           r.patternName || "",
+          r.memo || "",
         ];
         lines.push(vals.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","));
       }
@@ -641,14 +671,26 @@
     }
 
     function parseCsv(text) {
-      const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
-      if (lines.length <= 1) return [];
+      const source = text.replace(/^\uFEFF/, "");
+      const table = [];
+      let row = [], field = "", quoted = false;
+      for (let i = 0; i < source.length; i++) {
+        const char = source[i];
+        if (quoted) {
+          if (char === '"' && source[i + 1] === '"') { field += '"'; i++; }
+          else if (char === '"') quoted = false;
+          else field += char;
+        } else if (char === '"' && field === "") quoted = true;
+        else if (char === ",") { row.push(field); field = ""; }
+        else if (char === "\n") { row.push(field.replace(/\r$/, "")); table.push(row); row = []; field = ""; }
+        else field += char;
+      }
+      if (field || row.length) { row.push(field.replace(/\r$/, "")); table.push(row); }
+      if (table.length <= 1) return [];
       const rows = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].match(/("([^"]|"")*"|[^,]*)/g)?.slice(0, -1) ?? [];
-        const unq = (s = "") => s.trim().replace(/^"|"$/g, "").replaceAll('""', '"');
-        const values = cols.map(unq);
-        const headers = lines[0].split(",").map((h) => h.replace(/^"|"$/g, "").toLowerCase());
+      const headers = table[0].map((header) => header.trim().toLowerCase());
+      for (let i = 1; i < table.length; i++) {
+        const values = table[i];
         const get = (name, legacyIndex) => headers.includes(name) ? values[headers.indexOf(name)] : (legacyIndex >= 0 ? values[legacyIndex] : undefined);
         const date = get("date", 0), type = get("type", 1), startTime = get("start_time", 2), endTime = get("end_time", 3);
         const breakTaken = get("break_taken", -1), hourlyLeaveHours = get("hourly_leave_hours", -1);
@@ -667,6 +709,7 @@
           transportationFee: transportationFee === "" ? 0 : Number(transportationFee),
           patternCategory: get("pattern_category", -1) || "",
           patternName: get("pattern_name", -1) || "",
+          memo: get("memo", -1) || "",
         });
       }
       return rows;
@@ -679,6 +722,10 @@
     $("listTab").addEventListener("click", () => setDataView("list"));
     $("calendarTab").addEventListener("click", () => setDataView("calendar"));
     $("type").addEventListener("change", toggleTypeFields);
+    $("date").addEventListener("change", () => {
+      const rec = loadRecords().find((item) => item.date === $("date").value);
+      $("memo").value = rec?.memo || "";
+    });
     $("workPattern").addEventListener("change", () => {
       const pattern = loadPatterns().find(item => item.id === $("workPattern").value);
       if (!pattern) return;
@@ -708,6 +755,7 @@
         hourlyWage: Number(loadSettings().defaultWage ?? 1200),
         paidLeaveAmount: Number(loadSettings().defaultWage ?? 1200) * 6,
         transportationFee: $("type").value === "paid_leave" ? 0 : Number(loadSettings().defaultTransport ?? 0),
+        memo: $("memo").value,
       };
       const rows = loadRecords().filter((x) => x.date !== rec.date);
       rows.push(rec);
@@ -715,6 +763,10 @@
       $("selectedMonth").value = rec.date.slice(0, 7);
       render();
       showRecordDetails(rec);
+    });
+
+    $("saveMemo").addEventListener("click", () => {
+      if (saveMemoForDate(activeDetailDate, $("detailMemo").value)) $("memoSaved").textContent = "メモを保存しました。";
     });
 
     $("exportCsv").addEventListener("click", () => {
