@@ -26,6 +26,13 @@
     .actions { display:flex; gap:12px; margin-top:14px; align-items:center; }
     .actions a { color:var(--accent); }
     #saved { color:#047857; min-height:1.2em; }
+    .pattern-list { margin-top:12px; display:grid; gap:8px; }
+    .pattern-row { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--border); border-radius:8px; padding:10px; }
+    .pattern-row p { margin:0; }
+    .pattern-actions { display:flex; gap:6px; }
+    .pattern-actions button { padding:6px 9px; }
+    button.secondary { background:#fff; border:1px solid #d1d5db; color:var(--text); }
+    button.danger { background:#dc2626; }
     @media(max-width:700px) {
       .app-shell { grid-template-columns:1fr; align-content:start; }
       .sidebar { padding:12px; border-right:0; border-bottom:1px solid var(--border); }
@@ -45,6 +52,25 @@
       <section class="card">
         <h1>設定メニュー</h1>
         <p class="muted">勤務実績の入力に使う初期値を設定します。設定はこのブラウザーに保存されます。</p>
+      </section>
+      <section class="card">
+        <h2 style="font-size:1.05rem;margin:0 0 6px">勤務パターン</h2>
+        <p class="muted">区分・パターン名・勤務時刻を登録できます。登録画面でパターンを選ぶと時刻が入力されます。</p>
+        <form id="patternForm">
+          <input type="hidden" id="patternId">
+          <div class="grid">
+            <label>パターン区分<input id="patternCategory" required maxlength="40" placeholder="例：通常"></label>
+            <label>パターン名<input id="patternName" required maxlength="60" placeholder="例：日勤"></label>
+            <label>勤務開始時間<input type="time" id="patternStart" required></label>
+            <label>勤務終了時間<input type="time" id="patternEnd" required></label>
+          </div>
+          <div class="actions">
+            <button type="submit" id="savePattern">パターンを追加</button>
+            <button type="button" class="secondary" id="cancelPattern" hidden>編集をキャンセル</button>
+          </div>
+        </form>
+        <div id="patternList" class="pattern-list"></div>
+        <p id="patternSaved" aria-live="polite" class="muted"></p>
       </section>
       <section class="card">
         <form id="settingsForm">
@@ -74,14 +100,55 @@
       nav.appendChild(link);
     }
     const SETTINGS_KEY = "wage_calc_settings_v1";
+    const PATTERNS_KEY = "wage_calc_work_patterns_v1";
     const defaults = { defaultWage:1200, defaultTransport:0 };
     const $ = id => document.getElementById(id);
     function loadSettings() {
       try { return { ...defaults, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}) }; }
       catch { return defaults; }
     }
+    function loadPatterns() {
+      try { const rows = JSON.parse(localStorage.getItem(PATTERNS_KEY)); return Array.isArray(rows) ? rows : []; }
+      catch { return []; }
+    }
+    function savePatterns(rows) { localStorage.setItem(PATTERNS_KEY, JSON.stringify(rows)); renderPatterns(); }
+    function resetPatternForm() {
+      $("patternForm").reset(); $("patternId").value = "";
+      $("savePattern").textContent = "パターンを追加"; $("cancelPattern").hidden = true;
+    }
+    function renderPatterns() {
+      const list = $("patternList"); list.replaceChildren();
+      for (const pattern of loadPatterns()) {
+        const row = document.createElement("div"); row.className = "pattern-row";
+        const description = document.createElement("p");
+        description.textContent = `${pattern.category}／${pattern.name}　${pattern.startTime}〜${pattern.endTime}`;
+        const actions = document.createElement("div"); actions.className = "pattern-actions";
+        const edit = document.createElement("button"); edit.type = "button"; edit.className = "secondary"; edit.textContent = "編集";
+        edit.addEventListener("click", () => {
+          $("patternId").value = pattern.id; $("patternCategory").value = pattern.category;
+          $("patternName").value = pattern.name; $("patternStart").value = pattern.startTime; $("patternEnd").value = pattern.endTime;
+          $("savePattern").textContent = "変更を保存"; $("cancelPattern").hidden = false; $("patternSaved").textContent = "";
+          $("patternCategory").focus();
+        });
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "danger"; remove.textContent = "削除";
+        remove.addEventListener("click", () => savePatterns(loadPatterns().filter(item => item.id !== pattern.id)));
+        actions.append(edit, remove); row.append(description, actions); list.appendChild(row);
+      }
+      if (!list.children.length) list.textContent = "勤務パターンはまだ登録されていません。";
+    }
     const settings = loadSettings();
     for (const key of Object.keys(defaults)) $(key).value = settings[key];
+    $("patternForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const id = $("patternId").value || (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+      const pattern = { id, category: $("patternCategory").value.trim(), name: $("patternName").value.trim(), startTime: $("patternStart").value, endTime: $("patternEnd").value };
+      if (!pattern.category || !pattern.name) return;
+      const rows = loadPatterns(); const index = rows.findIndex(item => item.id === id);
+      if (index < 0) rows.push(pattern); else rows[index] = pattern;
+      savePatterns(rows); resetPatternForm(); $("patternSaved").textContent = "勤務パターンを保存しました。";
+    });
+    $("cancelPattern").addEventListener("click", resetPatternForm);
+    renderPatterns();
     $("settingsForm").addEventListener("submit", event => {
       event.preventDefault();
       const next = { defaultWage:Number($("defaultWage").value || 0), defaultTransport:Number($("defaultTransport").value || 0) };
