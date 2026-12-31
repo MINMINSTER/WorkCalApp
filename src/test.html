@@ -145,6 +145,8 @@
     .detail-total { font-size:1.1rem; font-weight:700; }
     .leave-balance { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
     .leave-balance .stat { padding:10px; }
+    .deduction-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; align-items:end; }
+    .net-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:14px; }
     @media (max-width:600px) { body { padding:12px; } .calendar-day { min-height:62px; padding:4px; } .calendar-summary { font-size:.68rem; } }
   </style>
 </head>
@@ -265,6 +267,26 @@
         <input type="month" id="selectedMonth" />
         <button type="button" class="secondary" id="nextMonth">翌月</button>
       </div>
+      <section class="detail-section" aria-labelledby="deductionHeading">
+        <h3 id="deductionHeading">月ごとの控除・手取り</h3>
+        <p class="muted">給与明細に記載された金額を入力してください。税額や保険料の自動判定は行いません。入力内容はこのブラウザーに保存されます。</p>
+        <form id="deductionForm">
+          <div class="deduction-grid">
+            <label>年金（円）<input type="number" min="0" step="1" id="deductionPension" value="0"></label>
+            <label>健康保険（円）<input type="number" min="0" step="1" id="deductionHealth" value="0"></label>
+            <label>共済保険（円）<input type="number" min="0" step="1" id="deductionMutualAid" value="0"></label>
+            <label>雇用保険（円）<input type="number" min="0" step="1" id="deductionEmployment" value="0"></label>
+            <label>住民税（円）<input type="number" min="0" step="1" id="deductionResidentTax" value="0"></label>
+            <label>所得税（円）<input type="number" min="0" step="1" id="deductionIncomeTax" value="0"></label>
+          </div>
+          <div class="actions"><button type="submit">この月の控除を保存</button><span id="deductionSaved" class="muted" aria-live="polite"></span></div>
+        </form>
+        <div class="net-summary">
+          <div class="stat"><div class="label">総支給額（勤務実績）</div><div class="val" id="monthGross">¥0</div></div>
+          <div class="stat"><div class="label">控除合計</div><div class="val" id="monthDeductions">¥0</div></div>
+          <div class="stat"><div class="label">手取り見込み</div><div class="val" id="monthNet">¥0</div></div>
+        </div>
+      </section>
       <div class="tabs" role="tablist" aria-label="登録データの表示形式">
         <button type="button" class="tab-button" id="listTab" role="tab" aria-selected="true" aria-controls="listPanel">一覧</button>
         <button type="button" class="tab-button" id="calendarTab" role="tab" aria-selected="false" aria-controls="calendarPanel">カレンダー</button>
@@ -309,6 +331,8 @@
     const SETTINGS_KEY = "wage_calc_settings_v1";
     const PATTERNS_KEY = "wage_calc_work_patterns_v1";
     const LEAVE_GRANTS_KEY = "wage_calc_paid_leave_grants_v1";
+    const DEDUCTIONS_KEY = "wage_calc_monthly_deductions_v1";
+    const DEDUCTION_FIELDS = ["pension", "health", "mutualAid", "employment", "residentTax", "incomeTax"];
     const MINUTES_PER_LEAVE_DAY = 360;
     let activeDetailDate = "";
     const PAGES = [
@@ -365,6 +389,23 @@
 
     function saveRecords(rows) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    }
+
+    function loadDeductions() {
+      try {
+        const value = JSON.parse(localStorage.getItem(DEDUCTIONS_KEY));
+        return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+      } catch { return {}; }
+    }
+    function getMonthDeductions(month = getSelectedMonth()) {
+      const saved = loadDeductions()[month] || {};
+      return Object.fromEntries(DEDUCTION_FIELDS.map(key => [key, Math.max(0, Number(saved[key]) || 0)]));
+    }
+    function syncDeductionForm() {
+      const saved = getMonthDeductions();
+      const ids = { pension:"deductionPension", health:"deductionHealth", mutualAid:"deductionMutualAid", employment:"deductionEmployment", residentTax:"deductionResidentTax", incomeTax:"deductionIncomeTax" };
+      for (const [key, id] of Object.entries(ids)) $(id).value = saved[key];
+      $("deductionSaved").textContent = "";
     }
 
     function loadLeaveGrants() {
@@ -706,6 +747,12 @@
       $("sumHours").textContent = (totalWorkMinutes / 60).toFixed(2) + "h";
       $("sumOvertime").textContent = (totalOvertimeMinutes / 60).toFixed(2) + "h";
       $("sumTransport").textContent = yen(totalTransport);
+      const monthlyDeductions = getMonthDeductions(month);
+      const deductionTotal = DEDUCTION_FIELDS.reduce((sum, key) => sum + monthlyDeductions[key], 0);
+      $("monthGross").textContent = yen(totalWage);
+      $("monthDeductions").textContent = yen(deductionTotal);
+      $("monthNet").textContent = yen(totalWage - deductionTotal);
+      syncDeductionForm();
       renderCalendar(rows, month);
       renderLeaveBalance();
 
@@ -795,6 +842,17 @@
     }
 
     $("selectedMonth").value = new Date().toISOString().slice(0, 7);
+    $("deductionForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const all = loadDeductions();
+      const month = getSelectedMonth();
+      const ids = { pension:"deductionPension", health:"deductionHealth", mutualAid:"deductionMutualAid", employment:"deductionEmployment", residentTax:"deductionResidentTax", incomeTax:"deductionIncomeTax" };
+      all[month] = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, Math.max(0, Math.round(Number($(id).value) || 0))]));
+      localStorage.setItem(DEDUCTIONS_KEY, JSON.stringify(all));
+      $("deductionSaved").textContent = "保存しました。";
+      render();
+      $("deductionSaved").textContent = "保存しました。";
+    });
     $("selectedMonth").addEventListener("change", render);
     $("previousMonth").addEventListener("click", () => changeMonth(-1));
     $("nextMonth").addEventListener("click", () => changeMonth(1));
