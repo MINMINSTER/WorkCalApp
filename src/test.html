@@ -159,9 +159,19 @@
       <p class="sub">ブラウザに自動保存されます。必要に応じてCSVでバックアップ・読み込みができます。</p>
     </div>
 
+    <section class="card" aria-labelledby="dashboardHeading">
+      <h2 id="dashboardHeading" style="margin:0 0 12px; font-size:1.05rem;">月間ダッシュボード</h2>
+      <div class="month-picker">
+        <button type="button" class="secondary" id="previousMonth">前月</button>
+        <label for="selectedMonth">表示する月</label>
+        <input type="month" id="selectedMonth" />
+        <button type="button" class="secondary" id="nextMonth">翌月</button>
+      </div>
+    </section>
+
     <div class="card summary">
       <div class="stat">
-        <div class="label">累計給与（実績）</div>
+        <div class="label">給与（実績）</div>
         <div class="val" id="sumTotal">¥0</div>
       </div>
       <div class="stat">
@@ -177,7 +187,7 @@
         <div class="val" id="sumOvertime">0.00h</div>
       </div>
       <div class="stat">
-        <div class="label">交通費累計</div>
+        <div class="label">月間交通費</div>
         <div class="val" id="sumTransport">¥0</div>
       </div>
     </div>
@@ -260,13 +270,8 @@
     </div>
 
     <div class="card">
-      <h2 style="margin:0 0 12px; font-size:1.05rem;">登録データ（ブラウザー保存）</h2>
-      <div class="month-picker">
-        <button type="button" class="secondary" id="previousMonth">前月</button>
-        <label for="selectedMonth">表示する月</label>
-        <input type="month" id="selectedMonth" />
-        <button type="button" class="secondary" id="nextMonth">翌月</button>
-      </div>
+      <h2 id="recordsHeading" style="margin:0 0 12px; font-size:1.05rem;">登録データ（ブラウザー保存）</h2>
+
       <section class="detail-section" aria-labelledby="deductionHeading">
         <h3 id="deductionHeading">月ごとの控除・手取り</h3>
         <p class="muted">給与明細に記載された金額を入力してください。税額や保険料の自動判定は行いません。入力内容はこのブラウザーに保存されます。</p>
@@ -742,6 +747,10 @@
         tbody.appendChild(tr);
       }
 
+      const [monthYear, monthNumber] = month.split("-");
+      const monthLabel = `${monthYear}年${Number(monthNumber)}月`;
+      $("recordsHeading").textContent = `${monthLabel}の登録データ`;
+      $("deductionHeading").textContent = `${monthLabel}の控除・手取り`;
       $("sumTotal").textContent = yen(totalWage);
       $("sumDays").textContent = `${workDays}日 / ${leaveDays}日`;
       $("sumHours").textContent = (totalWorkMinutes / 60).toFixed(2) + "h";
