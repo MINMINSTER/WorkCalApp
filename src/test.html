@@ -159,6 +159,10 @@
         <div class="val" id="sumHours">0.00h</div>
       </div>
       <div class="stat">
+        <div class="label">残業時間</div>
+        <div class="val" id="sumOvertime">0.00h</div>
+      </div>
+      <div class="stat">
         <div class="label">交通費累計</div>
         <div class="val" id="sumTransport">¥0</div>
       </div>
@@ -192,10 +196,11 @@
             <input type="time" id="endTime" value="17:00" />
           </label>
           <label class="check-field time-field"><input type="checkbox" id="breakTaken" /> 休憩を取得した</label>
-          <label class="time-field">
-            時間単位有給
-            <select id="hourlyLeaveHours">
-              <option value="0">なし</option>
+          <label class="check-field time-field"><input type="checkbox" id="hourlyLeaveApplied" /> 時間給を申請した</label>
+          <label class="time-field" id="hourlyLeaveHoursField" hidden>
+            時間給取得時間
+            <select id="hourlyLeaveHours" required>
+              <option value="" disabled selected>時間を選択</option>
               <option value="1">1時間</option>
               <option value="2">2時間</option>
               <option value="3">3時間</option>
@@ -353,9 +358,17 @@
       $("startTime").disabled = isLeave;
       $("endTime").disabled = isLeave;
       $("breakTaken").disabled = isLeave;
-      $("hourlyLeaveHours").disabled = isLeave;
+      $("hourlyLeaveApplied").disabled = isLeave;
       document.querySelectorAll(".time-field").forEach((label) => label.classList.toggle("is-disabled", isLeave));
       $("timeDisabledNotice").hidden = !isLeave;
+      toggleHourlyLeaveFields();
+    }
+
+    function toggleHourlyLeaveFields() {
+      const showHours = $("hourlyLeaveApplied").checked && $("type").value !== "paid_leave";
+      $("hourlyLeaveHoursField").hidden = !showHours;
+      $("hourlyLeaveHours").disabled = !showHours;
+      if (!showHours) $("hourlyLeaveHours").value = "";
     }
 
     function showRecordDetails(rec) {
@@ -365,7 +378,7 @@
       const total = calcDailyTotal(rec);
       const details = isLeave
         ? [["日付", rec.date], ["区分", "有給"], ["勤務時間", "有給（実勤務なし）"], ["支給換算時間", "6時間"], ["適用時給", yen(wage)], ["有給支給額（時給×6時間）", yen(wage * 6)], ["交通費", yen(transport)], ["日次合計", yen(total)]]
-        : [["日付", rec.date], ["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(getWorkedMinutes(rec) / 60).toFixed(2)}時間`], ["休憩控除", `${getStoredBreakMinutes(rec)}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`], ["通常賃金対象", `${(Math.min(getWorkedMinutes(rec), 465) / 60).toFixed(2)}時間`], ["残業対象", `${(Math.max(0, getWorkedMinutes(rec) - 465) / 60).toFixed(2)}時間`], ["適用時給", yen(wage)], ["交通費", yen(transport)], ["日次合計", yen(total)]];
+        : [["日付", rec.date], ["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(getWorkedMinutes(rec) / 60).toFixed(2)}時間`], ["休憩控除", `${getStoredBreakMinutes(rec)}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`], ["通常賃金対象", `${(Math.min(getWorkedMinutes(rec), 465) / 60).toFixed(2)}時間`], ["残業時間", `${(Math.max(0, getWorkedMinutes(rec) - 465) / 60).toFixed(2)}時間`], ["残業賃金", yen(Math.max(0, getWorkedMinutes(rec) - 465) / 60 * wage * 1.25)], ["適用時給", yen(wage)], ["交通費", yen(transport)], ["日次合計", yen(total)]];
       $("detailTitle").textContent = `${rec.date} の登録内容`;
       const data = $("detailData");
       data.replaceChildren();
@@ -484,6 +497,7 @@
       let totalWage = 0;
       let totalTransport = 0;
       let totalWorkMinutes = 0;
+      let totalOvertimeMinutes = 0;
       let workDays = 0;
       let leaveDays = 0;
 
@@ -508,6 +522,7 @@
             const breakMinutes = getStoredBreakMinutes(r);
             const wm = getWorkedMinutes(r);
             totalWorkMinutes += wm;
+            totalOvertimeMinutes += Math.max(0, wm - 465);
             timeText = `${r.startTime}-${r.endTime} (休${breakMinutes}m・時間有休${Number(r.hourlyLeaveHours || 0)}h)`;
           }
           rateText = `${yen(r.hourlyWage)}/h`;
@@ -529,6 +544,7 @@
       $("sumTotal").textContent = yen(totalWage);
       $("sumDays").textContent = `${workDays}日 / ${leaveDays}日`;
       $("sumHours").textContent = (totalWorkMinutes / 60).toFixed(2) + "h";
+      $("sumOvertime").textContent = (totalOvertimeMinutes / 60).toFixed(2) + "h";
       $("sumTransport").textContent = yen(totalTransport);
       renderCalendar(rows, month);
 
@@ -606,6 +622,7 @@
     $("listTab").addEventListener("click", () => setDataView("list"));
     $("calendarTab").addEventListener("click", () => setDataView("calendar"));
     $("type").addEventListener("change", toggleTypeFields);
+    $("hourlyLeaveApplied").addEventListener("change", toggleHourlyLeaveFields);
 
     $("entryForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -615,7 +632,7 @@
         startTime: $("startTime").value,
         endTime: $("endTime").value,
         breakTaken: $("type").value === "paid_leave" ? false : $("breakTaken").checked,
-        hourlyLeaveHours: $("type").value === "paid_leave" ? 0 : Number($("hourlyLeaveHours").value || 0),
+        hourlyLeaveHours: $("type").value === "paid_leave" || !$("hourlyLeaveApplied").checked ? 0 : Number($("hourlyLeaveHours").value || 0),
         breakMinutes: $("type").value === "paid_leave" ? 0 : (() => {
           const start = parseMinutes($("startTime").value);
           let end = parseMinutes($("endTime").value);
