@@ -336,12 +336,10 @@
       let end = parseMinutes(rec.endTime);
       if (start === null || end === null) return transport;
       if (end < start) end += 24 * 60; // 日跨ぎ暫定対応
-      const spanMinutes = end - start;
-      const workMinutes = Math.max(0, spanMinutes - getStoredBreakMinutes(rec) - getHourlyLeaveMinutes(rec));
-      const wage = Number(rec.hourlyWage || 0);
-      const regularMinutes = Math.min(workMinutes, 7 * 60 + 45);
-      const overtimeMinutes = Math.max(0, workMinutes - regularMinutes);
       const paidLeaveMinutes = getHourlyLeaveMinutes(rec);
+      const wage = Number(rec.hourlyWage || 0);
+      const regularMinutes = getRegularPayMinutes(rec);
+      const overtimeMinutes = getOvertimeMinutes(rec);
       return Math.round((regularMinutes / 60) * wage + (overtimeMinutes / 60) * wage * 1.25 + (paidLeaveMinutes / 60) * wage + transport);
     }
 
@@ -421,13 +419,13 @@
         const breakMinutes = getStoredBreakMinutes(rec);
         const leaveMinutes = getHourlyLeaveMinutes(rec);
         const workedMinutes = getWorkedMinutes(rec);
-        const regularMinutes = Math.min(workedMinutes, 465);
-        const overtimeMinutes = Math.max(0, workedMinutes - 465);
+        const regularMinutes = getRegularPayMinutes(rec);
+        const overtimeMinutes = getOvertimeMinutes(rec);
         const regularPay = regularMinutes / 60 * wage;
         const overtimePay = overtimeMinutes / 60 * wage * 1.25;
         const hourlyLeavePay = leaveMinutes / 60 * wage;
         addSection("通常勤務", [["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(workedMinutes / 60).toFixed(2)}時間`], ["休憩控除", `${breakMinutes}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`]], [`勤務時間: ${minutes}分 − 休憩 ${breakMinutes}分 − 時間単位有給 ${leaveMinutes}分 = 実働 ${workedMinutes}分`]);
-        addSection("残業", [["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: 実働 ${workedMinutes}分 − 通常勤務上限 465分 = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
+        addSection("残業", [["残業判定対象時間", `${(getOvertimeCountedMinutes(rec) / 60).toFixed(2)}時間`], ["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: max(0, 実働 ${workedMinutes}分 + 時間単位有給 ${leaveMinutes}分 − 通常勤務上限 465分) = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
         addSection("時給・支給額", [["適用時給", yen(wage)], ["通常賃金", yen(regularPay)], ["時間単位有給賃金", yen(hourlyLeavePay)], ["交通費", yen(transport)], ["日次合計", yen(total)]], [`通常賃金: ${regularMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(regularPay)}`, `時間単位有給賃金: ${leaveMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(hourlyLeavePay)}`, `合計: ${yen(regularPay)} + ${yen(overtimePay)} + ${yen(hourlyLeavePay)} + ${yen(transport)} = ${yen(total)}`], true);
       }
       $("recordDetails").showModal();
@@ -450,6 +448,15 @@
       if (start === null || end === null) return 0;
       if (end < start) end += 24 * 60;
       return Math.max(0, end - start - getStoredBreakMinutes(rec) - getHourlyLeaveMinutes(rec));
+    }
+    function getOvertimeCountedMinutes(rec) {
+      return getWorkedMinutes(rec) + getHourlyLeaveMinutes(rec);
+    }
+    function getOvertimeMinutes(rec) {
+      return Math.max(0, getOvertimeCountedMinutes(rec) - 465);
+    }
+    function getRegularPayMinutes(rec) {
+      return Math.min(getWorkedMinutes(rec), Math.max(0, 465 - getHourlyLeaveMinutes(rec)));
     }
     function getSelectedMonth() {
       return $("selectedMonth").value || new Date().toISOString().slice(0, 7);
@@ -549,7 +556,7 @@
             const breakMinutes = getStoredBreakMinutes(r);
             const wm = getWorkedMinutes(r);
             totalWorkMinutes += wm;
-            totalOvertimeMinutes += Math.max(0, wm - 465);
+            totalOvertimeMinutes += getOvertimeMinutes(r);
             timeText = `${r.startTime}-${r.endTime} (休${breakMinutes}m・時間有休${Number(r.hourlyLeaveHours || 0)}h)`;
           }
           rateText = `${yen(r.hourlyWage)}/h`;
