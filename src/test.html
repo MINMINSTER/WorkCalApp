@@ -133,6 +133,13 @@
     .calendar-date { font-size:.85rem; font-weight:600; }
     .calendar-summary { margin-top:5px; font-size:.76rem; line-height:1.35; overflow-wrap:anywhere; }
     .calendar-summary strong { display:block; }
+    .detail-sections { display:grid; gap:12px; }
+    .detail-section { border:1px solid var(--border); border-radius:10px; padding:12px; background:#fff; }
+    .detail-section h3 { margin:0 0 8px; font-size:.95rem; }
+    .detail-grid { display:grid; grid-template-columns:minmax(120px, .8fr) 1.2fr; gap:7px 12px; font-size:.9rem; }
+    .detail-grid strong { color:var(--muted); font-weight:500; }
+    .detail-formula { margin:8px 0 0; padding:9px 10px; border-radius:7px; background:#f9fafb; color:#374151; font-size:.85rem; line-height:1.6; }
+    .detail-total { font-size:1.1rem; font-weight:700; }
     @media (max-width:600px) { body { padding:12px; } .calendar-day { min-height:62px; padding:4px; } .calendar-summary { font-size:.68rem; } }
   </style>
 </head>
@@ -265,9 +272,7 @@
 
   <dialog id="recordDetails" style="width:min(560px, calc(100% - 40px)); border:1px solid #e5e7eb; border-radius:12px; padding:20px; color:#1f2937;">
     <h2 id="detailTitle" style="margin:0 0 14px; font-size:1.15rem;"></h2>
-    <div id="detailData" style="display:grid; grid-template-columns:auto 1fr; gap:8px 16px;"></div>
-    <h3 style="font-size:1rem; margin:18px 0 6px;">計算式</h3>
-    <p id="detailFormula" style="line-height:1.7; white-space:pre-wrap;"></p>
+    <div id="detailData" class="detail-sections"></div>
     <form method="dialog" style="text-align:right;"><button type="submit">閉じる</button></form>
   </dialog>
   <script>
@@ -376,21 +381,38 @@
       const wage = Number(rec.hourlyWage || 0);
       const transport = rec.type === "paid_leave" ? 0 : Number(rec.transportationFee || 0);
       const total = calcDailyTotal(rec);
-      const details = isLeave
-        ? [["日付", rec.date], ["区分", "有給"], ["勤務時間", "有給（実勤務なし）"], ["支給換算時間", "6時間"], ["適用時給", yen(wage)], ["有給支給額（時給×6時間）", yen(wage * 6)], ["交通費", yen(transport)], ["日次合計", yen(total)]]
-        : [["日付", rec.date], ["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(getWorkedMinutes(rec) / 60).toFixed(2)}時間`], ["休憩控除", `${getStoredBreakMinutes(rec)}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`], ["通常賃金対象", `${(Math.min(getWorkedMinutes(rec), 465) / 60).toFixed(2)}時間`], ["残業時間", `${(Math.max(0, getWorkedMinutes(rec) - 465) / 60).toFixed(2)}時間`], ["残業賃金", yen(Math.max(0, getWorkedMinutes(rec) - 465) / 60 * wage * 1.25)], ["適用時給", yen(wage)], ["交通費", yen(transport)], ["日次合計", yen(total)]];
       $("detailTitle").textContent = `${rec.date} の登録内容`;
       const data = $("detailData");
       data.replaceChildren();
-      for (const [label, value] of details) {
-        const term = document.createElement("strong");
-        const description = document.createElement("span");
-        term.textContent = label;
-        description.textContent = value;
-        data.append(term, description);
-      }
+      const addSection = (title, rows, formulaRows = [], emphasizeLast = false) => {
+        const section = document.createElement("section");
+        section.className = "detail-section";
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        section.append(heading);
+        const grid = document.createElement("div");
+        grid.className = "detail-grid";
+        rows.forEach(([label, value], index) => {
+          const term = document.createElement("strong");
+          const description = document.createElement("span");
+          term.textContent = label;
+          description.textContent = value;
+          if (emphasizeLast && index === rows.length - 1) description.className = "detail-total";
+          grid.append(term, description);
+        });
+        section.append(grid);
+        if (formulaRows.length) {
+          const formula = document.createElement("p");
+          formula.className = "detail-formula";
+          formula.textContent = formulaRows.join("\n");
+          section.append(formula);
+        }
+        data.append(section);
+      };
+
       if (isLeave) {
-        $("detailFormula").textContent = `${yen(wage)} × 6時間 = ${yen(total)}`;
+        addSection("勤務", [["区分", "有休"], ["勤務", "実勤務なし"], ["支給換算時間", "6時間"]]);
+        addSection("時給・支給額", [["適用時給", yen(wage)], ["有休支給額", yen(wage * 6)], ["日次合計", yen(total)]], [`有休支給額: ${yen(wage)} × 6時間 = ${yen(wage * 6)}`, `合計: ${yen(wage * 6)} + ${yen(transport)} = ${yen(total)}`], true);
       } else {
         const start = parseMinutes(rec.startTime);
         let end = parseMinutes(rec.endTime);
@@ -401,7 +423,12 @@
         const workedMinutes = getWorkedMinutes(rec);
         const regularMinutes = Math.min(workedMinutes, 465);
         const overtimeMinutes = Math.max(0, workedMinutes - 465);
-        $("detailFormula").textContent = `勤務時間: ${minutes}分\n休憩控除: ${breakMinutes}分\n時間単位有給: ${leaveMinutes}分（通常時給で支給、残業判定外）\n実働: ${minutes} − ${breakMinutes} − ${leaveMinutes} = ${workedMinutes}分\n通常賃金: ${regularMinutes}分 ÷ 60 × ${yen(wage)}\n残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25\n時間単位有給賃金: ${leaveMinutes}分 ÷ 60 × ${yen(wage)}\n交通費: ${yen(transport)}\n合計: ${yen(total)}`;
+        const regularPay = regularMinutes / 60 * wage;
+        const overtimePay = overtimeMinutes / 60 * wage * 1.25;
+        const hourlyLeavePay = leaveMinutes / 60 * wage;
+        addSection("通常勤務", [["区分", "通常勤務"], ["出退勤時刻", `${rec.startTime}〜${rec.endTime}`], ["実働時間", `${(workedMinutes / 60).toFixed(2)}時間`], ["休憩控除", `${breakMinutes}分`], ["時間単位有給", `${Number(rec.hourlyLeaveHours || 0)}時間`]], [`勤務時間: ${minutes}分 − 休憩 ${breakMinutes}分 − 時間単位有給 ${leaveMinutes}分 = 実働 ${workedMinutes}分`]);
+        addSection("残業", [["残業時間", `${(overtimeMinutes / 60).toFixed(2)}時間`], ["残業賃金", yen(overtimePay)]], [`残業判定: 実働 ${workedMinutes}分 − 通常勤務上限 465分 = ${overtimeMinutes}分`, `残業賃金: ${overtimeMinutes}分 ÷ 60 × ${yen(wage)} × 1.25 = ${yen(overtimePay)}`]);
+        addSection("時給・支給額", [["適用時給", yen(wage)], ["通常賃金", yen(regularPay)], ["時間単位有給賃金", yen(hourlyLeavePay)], ["交通費", yen(transport)], ["日次合計", yen(total)]], [`通常賃金: ${regularMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(regularPay)}`, `時間単位有給賃金: ${leaveMinutes}分 ÷ 60 × ${yen(wage)} = ${yen(hourlyLeavePay)}`, `合計: ${yen(regularPay)} + ${yen(overtimePay)} + ${yen(hourlyLeavePay)} + ${yen(transport)} = ${yen(total)}`], true);
       }
       $("recordDetails").showModal();
     }
