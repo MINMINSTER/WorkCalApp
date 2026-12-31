@@ -143,6 +143,8 @@
     .detail-grid strong { color:var(--muted); font-weight:500; }
     .detail-formula { margin:8px 0 0; padding:9px 10px; border-radius:7px; background:#f9fafb; color:#374151; font-size:.85rem; line-height:1.6; }
     .detail-total { font-size:1.1rem; font-weight:700; }
+    .leave-balance { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+    .leave-balance .stat { padding:10px; }
     @media (max-width:600px) { body { padding:12px; } .calendar-day { min-height:62px; padding:4px; } .calendar-summary { font-size:.68rem; } }
   </style>
 </head>
@@ -181,6 +183,23 @@
     <div class="card">
       <p class="sub">時給・交通費の初期値は<a href="menu.html">設定メニュー</a>で変更できます。休憩は実際に取得した場合だけ控除します。時間単位有給は通常時給で支給し、残業判定には含めません。</p>
     </div>
+
+    <section class="card">
+      <h2 style="margin:0 0 6px;font-size:1.05rem">有給残数</h2>
+      <p class="muted">年度は4月1日始まりです。1日を6時間として換算し、時間単位分は年度末に失効します。日数分は付与日から2年で失効し、保有上限は40日です。</p>
+      <div class="leave-balance" style="margin:12px 0">
+        <div class="stat"><div class="label">現在の年度</div><div class="val" id="leaveFiscalYear">—</div></div>
+        <div class="stat"><div class="label">有効な残り</div><div class="val" id="leaveBalance">0日 0時間</div></div>
+        <div class="stat"><div class="label">次に失効</div><div class="val" id="leaveNextExpiry">—</div></div>
+      </div>
+      <form id="grantForm" class="grid">
+        <label>付与年度（4月開始）<input type="number" id="grantYear" min="1900" max="2200" required></label>
+        <label>付与日数<input type="number" id="grantDays" min="0" max="40" step="0.5" required></label>
+        <div><button type="submit">年度の付与を保存</button></div>
+      </form>
+      <p id="leaveMessage" class="muted" aria-live="polite"></p>
+      <div style="overflow-x:auto"><table><thead><tr><th>付与年度</th><th>付与日</th><th class="num">付与</th><th>失効日</th><th class="num">現在残</th></tr></thead><tbody id="grantRows"></tbody></table></div>
+    </section>
 
     <div class="card">
       <h2 style="margin:0 0 12px; font-size:1.05rem;">日次入力</h2>
@@ -289,6 +308,8 @@
     const STORAGE_KEY = "wage_calc_prototype_v1";
     const SETTINGS_KEY = "wage_calc_settings_v1";
     const PATTERNS_KEY = "wage_calc_work_patterns_v1";
+    const LEAVE_GRANTS_KEY = "wage_calc_paid_leave_grants_v1";
+    const MINUTES_PER_LEAVE_DAY = 360;
     let activeDetailDate = "";
     const PAGES = [
       { id: "entry", label: "登録", href: "test.html" },
@@ -344,6 +365,63 @@
 
     function saveRecords(rows) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    }
+
+    function loadLeaveGrants() {
+      try { const rows = JSON.parse(localStorage.getItem(LEAVE_GRANTS_KEY)); return Array.isArray(rows) ? rows : []; }
+      catch { return []; }
+    }
+    function fiscalYearFor(date) {
+      const [year, month] = date.slice(0, 10).split("-").map(Number);
+      return month >= 4 ? year : year - 1;
+    }
+    function leaveLedger(asOf = new Date().toISOString().slice(0, 10)) {
+      const all = loadLeaveGrants().map(g => ({ ...g, grantDate: `${Number(g.year)}-04-01`, expiryDate: `${Number(g.year) + 2}-04-01`, remaining: Math.max(0, Number(g.days) || 0) * MINUTES_PER_LEAVE_DAY }));
+      const grants = all.filter(g => g.grantDate <= asOf).sort((a,b) => a.grantDate.localeCompare(b.grantDate));
+      const events = loadRecords().filter(r => r.date <= asOf).map(r => ({ date:r.date, rec:r })).sort((a,b) => a.date.localeCompare(b.date));
+      const active = [];
+      const year = fiscalYearFor(asOf);
+      for (let y = Math.min(year, ...grants.map(g => Number(g.year)), ...events.map(e => fiscalYearFor(e.date))); y <= year; y++) {
+        const boundary = `${y}-04-01`;
+        if (boundary <= asOf) {
+          for (const g of active) g.remaining = Math.floor(g.remaining / MINUTES_PER_LEAVE_DAY) * MINUTES_PER_LEAVE_DAY;
+          for (const g of grants.filter(item => item.grantDate === boundary)) {
+            active.push(g);
+            let excess = active.reduce((sum,item) => sum + item.remaining, 0) - 40 * MINUTES_PER_LEAVE_DAY;
+            for (const item of active) { if (excess <= 0) break; const cut = Math.min(excess, item.remaining); item.remaining -= cut; excess -= cut; }
+          }
+        }
+        for (const event of events.filter(e => fiscalYearFor(e.date) === y)) {
+          for (let i = active.length - 1; i >= 0; i--) if (active[i].expiryDate <= event.date) active.splice(i, 1);
+          const used = event.rec.type === "paid_leave" ? MINUTES_PER_LEAVE_DAY : getHourlyLeaveMinutes(event.rec);
+          let left = used;
+          for (const grant of active) { const spend = Math.min(left, grant.remaining); grant.remaining -= spend; left -= spend; if (!left) break; }
+        }
+        for (let i = active.length - 1; i >= 0; i--) if (active[i].expiryDate <= asOf) active.splice(i, 1);
+      }
+      return active;
+    }
+    function renderLeaveBalance() {
+      const today = new Date().toISOString().slice(0, 10);
+      const year = fiscalYearFor(today);
+      const ledger = leaveLedger(today);
+      const minutes = ledger.reduce((sum,g) => sum + g.remaining, 0);
+      const hours = Math.floor(minutes / 60), days = Math.floor(hours / 6), remHours = hours % 6;
+      $("leaveFiscalYear").textContent = `${year}年度`;
+      $("leaveBalance").textContent = `${days}日 ${remHours}時間`;
+      const expiring = ledger.filter(g => g.remaining > 0).sort((a,b) => a.expiryDate.localeCompare(b.expiryDate))[0];
+      $("leaveNextExpiry").textContent = expiring ? expiring.expiryDate : "—";
+      const tbody = $("grantRows"); tbody.replaceChildren();
+      for (const g of [...loadLeaveGrants()].sort((a,b) => b.year-a.year)) {
+        const live = ledger.find(x => Number(x.year) === Number(g.year));
+        const rem = live ? live.remaining : 0;
+        const row = document.createElement("tr");
+        for (const value of [`${Number(g.year)}年度`, `${Number(g.year)}-04-01`, `${Number(g.days)}日`, `${Number(g.year)+2}-04-01`, `${Math.floor(rem/MINUTES_PER_LEAVE_DAY)}日 ${Math.floor(rem%MINUTES_PER_LEAVE_DAY/60)}時間`]) {
+          const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
+        }
+        tbody.appendChild(row);
+      }
+      if (!tbody.children.length) { const row = document.createElement("tr"), cell = document.createElement("td"); cell.colSpan = 5; cell.className = "muted"; cell.textContent = "付与日数を登録してください。"; row.appendChild(cell); tbody.appendChild(row); }
     }
 
     function parseMinutes(hhmm) {
@@ -629,6 +707,7 @@
       $("sumOvertime").textContent = (totalOvertimeMinutes / 60).toFixed(2) + "h";
       $("sumTransport").textContent = yen(totalTransport);
       renderCalendar(rows, month);
+      renderLeaveBalance();
 
       tbody.querySelectorAll("button[data-detail-date]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -733,6 +812,18 @@
       $("endTime").value = pattern.endTime;
     });
     $("hourlyLeaveApplied").addEventListener("change", toggleHourlyLeaveFields);
+    $("grantYear").value = fiscalYearFor(new Date().toISOString().slice(0, 10));
+    $("grantForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const year = Number($("grantYear").value), days = Number($("grantDays").value);
+      if (!Number.isInteger(year) || !Number.isFinite(days) || days < 0 || days > 40) return;
+      const grants = loadLeaveGrants();
+      const index = grants.findIndex(g => Number(g.year) === year);
+      if (index < 0) grants.push({ year, days }); else grants[index] = { year, days };
+      localStorage.setItem(LEAVE_GRANTS_KEY, JSON.stringify(grants));
+      $("leaveMessage").textContent = "付与日数を保存しました。";
+      renderLeaveBalance();
+    });
 
     $("entryForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -799,6 +890,7 @@
 
     refreshWorkPatterns();
     syncFormWithSettings();
+    renderLeaveBalance();
     render();
   </script>
 </body>
